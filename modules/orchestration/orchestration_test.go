@@ -54,7 +54,7 @@ func (*testModule) FactLaunchFailed(context.Context, *PreparedLaunch, error) err
 	return nil
 }
 
-func factRuntime(t *testing.T) *scriptrt.Runtime {
+func factRuntime(t *testing.T, extra ...scriptrt.ModuleOptions) *scriptrt.Runtime {
 	t.Helper()
 	options := []scriptrt.ModuleOptions{scriptrt.WithBuiltin(workflows.NewModule(nil))}
 	for _, name := range []string{"breakfix", "screentest"} {
@@ -88,6 +88,7 @@ func factRuntime(t *testing.T) *scriptrt.Runtime {
 			},
 		)))
 	}
+	options = append(options, extra...)
 	return scriptrt.NewRuntimeWithModules(slogt.New(t), scriptrt.NewModules(options...))
 }
 
@@ -221,16 +222,14 @@ func TestNewControllerRequiresTypeAndLifecycle(t *testing.T) {
 }
 
 func TestOnFactSourceAvailability(t *testing.T) {
-	for _, additional := range []bool{false, true} {
-		var options []scriptrt.SessionOption
-		if additional {
-			options = append(options, scriptrt.WithAdditionalNamedModules(map[string]scriptrt.Module{
-				"extra": scriptrt.ModuleFunc("Session provider.", func(*scriptrt.Session, *slog.Logger) scriptrt.StarDict {
-					return scriptrt.StarDict{}
-				}),
-			}))
+	for _, loaded := range []bool{false, true} {
+		var extra []scriptrt.ModuleOptions
+		if loaded {
+			extra = append(extra, scriptrt.WithModule("extra", scriptrt.ModuleFunc("Extra provider.", func(*scriptrt.Session, *slog.Logger) scriptrt.StarDict {
+				return scriptrt.StarDict{}
+			})))
 		}
-		session, err := factRuntime(t).LoadScript(&scriptrt.Script{Name: "source.star", Contents: factWorkflowScript}, options...)
+		session, err := factRuntime(t, extra...).LoadScript(&scriptrt.Script{Name: "source.star", Contents: factWorkflowScript})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -246,10 +245,10 @@ func TestOnFactSourceAvailability(t *testing.T) {
 			Source: "extra", FactName: "ready",
 			Fact: &knowledge.Fact{System: "extra"},
 		})
-		if additional && err != nil {
-			t.Fatalf("session-specific provider rejected: %v", err)
+		if loaded && err != nil {
+			t.Fatalf("loaded provider rejected: %v", err)
 		}
-		if !additional && (err == nil || !strings.Contains(err.Error(), "is not loaded")) {
+		if !loaded && (err == nil || !strings.Contains(err.Error(), "is not loaded")) {
 			t.Fatalf("missing provider error = %v", err)
 		}
 	}

@@ -18,6 +18,7 @@ go_library(
         "logger.go",
         "module.go",
         "module_docs.go",
+        "program_cache.go",
         "repl.go",
         "repl_format.go",
         "repl_help.go",
@@ -54,6 +55,7 @@ go_library(
         "@io_temporal_go_sdk//log",
         "@io_temporal_go_sdk//temporal",
         "@io_temporal_go_sdk//workflow",
+        "@org_golang_x_sync//singleflight",
     ],
 )
 
@@ -71,6 +73,7 @@ go_test(
         "metadata_session_test.go",
         "module_docs_test.go",
         "module_test.go",
+        "program_cache_test.go",
         "repl_format_test.go",
         "repl_help_test.go",
         "repl_test.go",
@@ -87,6 +90,7 @@ go_test(
         "//third_party/starlark-go/lib/time",
         "//third_party/starlark-go/starlark",
         "//third_party/starlark-go/starlarkstruct",
+        "//third_party/starlark-go/syntax",
         "@com_github_google_uuid//:uuid",
         "@com_github_neilotoole_slogt//:slogt",
         "@io_temporal_go_sdk//activity",

@@ -14,6 +14,13 @@ import (
 	"github.com/dsx-ai-factory/remediation-orchestrator/third_party/starlark-go/starlark"
 )
 
+type loadedDependency struct {
+	globals starlark.StringDict
+	// program keeps this dependency's compiledProgram strongly reachable for
+	// the lifetime of the importer session so the weak program cache retains it.
+	program *compiledProgram
+}
+
 type dependencyScriptLoader struct {
 	mu sync.Mutex
 
@@ -24,13 +31,13 @@ type dependencyScriptLoader struct {
 	source ScriptSource
 
 	// cache and stack are mutated during Load() and must be accessed under mu.
-	cache map[string]starlark.StringDict
+	cache map[string]loadedDependency
 	stack []string
 }
 
 func newDependencyScriptLoader() *dependencyScriptLoader {
 	return &dependencyScriptLoader{
-		cache: make(map[string]starlark.StringDict),
+		cache: make(map[string]loadedDependency),
 	}
 }
 
@@ -41,9 +48,9 @@ func (sl *dependencyScriptLoader) Load(s *Session, thread *starlark.Thread, scri
 	}
 
 	sl.mu.Lock()
-	if env, ok := sl.cache[scriptName]; ok {
+	if dep, ok := sl.cache[scriptName]; ok {
 		sl.mu.Unlock()
-		return env, nil
+		return dep.globals, nil
 	}
 	if idx := indexOf(sl.stack, scriptName); idx >= 0 {
 		// cycle: stack[idx:] + scriptName
@@ -70,15 +77,14 @@ func (sl *dependencyScriptLoader) Load(s *Session, thread *starlark.Thread, scri
 
 	// Execute the script in an isolated session so it can't mutate the importer session state.
 	loadedSession := &Session{
-		rt:                       s.rt,
-		script:                   loadedScript,
-		additionalBuiltinModules: s.additionalBuiltinModules,
-		entrypoints:              make(map[string]*Entrypoint),
-		workflows:                make(map[string]*Workflow),
-		validation:               s.validation,
-		metadataValidation:       s.metadataValidation,
-		wctx:                     s.wctx,
-		depScriptLoader:          sl,
+		rt:                 s.rt,
+		script:             loadedScript,
+		entrypoints:        make(map[string]*Entrypoint),
+		workflows:          make(map[string]*Workflow),
+		validation:         s.validation,
+		metadataValidation: s.metadataValidation,
+		wctx:               s.wctx,
+		depScriptLoader:    sl,
 	}
 
 	if loadedSession.InWorkflow() {
@@ -87,12 +93,16 @@ func (sl *dependencyScriptLoader) Load(s *Session, thread *starlark.Thread, scri
 		loadedSession.logger = s.rt.logger.With("loaded_script", scriptName)
 	}
 
-	if err := loadedSession.executeGlobal(); err != nil {
+	depKey := programCacheKeyFor(loadedScript.Name, loadedScript.Contents)
+	if err := loadedSession.executeGlobal(depKey, nil); err != nil {
 		return nil, err
 	}
 
 	sl.mu.Lock()
-	sl.cache[scriptName] = loadedSession.globals
+	sl.cache[scriptName] = loadedDependency{
+		globals: loadedSession.globals,
+		program: loadedSession.program,
+	}
 	sl.mu.Unlock()
 
 	return loadedSession.globals, nil
